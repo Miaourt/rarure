@@ -1,0 +1,13 @@
+:root {
+  // Match the stock accent luminance so coral keeps the original contrast.
+  --color-indigo-50: #fff6f3;
+  --color-indigo-100: #ffe3df;
+  --color-indigo-200: #ffbeba;
+  --color-indigo-500: #c93e39;
+  --color-indigo-700: #841d19;
+
+  // Mastodon's default dark theme uses these shades for surfaces and borders.
+  --color-indigo-800: #393939;
+  --color-indigo-900: #161616;
+  --color-indigo-950: #070707;
+}
