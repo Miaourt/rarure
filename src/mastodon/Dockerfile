@@ -1,5 +1,5 @@
 FROM docker.io/library/node:26-trixie-slim AS node
-FROM ghcr.io/mastodon/mastodon:v5.0.1 AS customized
+FROM ghcr.io/mastodon/mastodon:v5.0.4 AS customized
 
 USER root
 COPY patchs/ /opt/mastodon/
