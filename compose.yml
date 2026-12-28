@@ -1,47 +1,35 @@
 services:
-  caddy:
-    container_name: mastodon-caddy
-    build:
-      context: ./src/caddy
+  nginx:
+    container_name: mastodon-nginx
     restart: unless-stopped
+    image: nginx/nginx-unprivileged:1.30-alpine
     security_opt:
       - no-new-privileges:true
-    network_mode: "host"
-    volumes:
-      - ../persistent-data/caddy/data:/data
-      - ../persistent-data/caddy/config:/config
-
-  cdn:
-    container_name: mastodon-cdn
-    build:
-      context: ./src/picocache
-    restart: unless-stopped
-    security_opt:
-      - no-new-privileges:true
-    env_file: env.production
     ports:
-      - '127.0.0.1:6000:8080'
+      - "127.0.0.1:8080:8080"
     networks:
       - external_network
     healthcheck:
-      test: ['CMD-SHELL', 'wget -SO- http://localhost:8080/ 2>&1 | grep -q "HTTP/"']
+      test: ["CMD", "nc", "-z", "127.0.0.1", "8080"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 10s
     volumes:
-      - ../persistent-data/mastodon/cdn:/var/cache/cdncache
+      - ./src/nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./src/nginx/error.html:/srv/error.html:ro
+      - ../persistent-data/mastodon/nginx:/var/cache/nginx
 
   redis:
     container_name: mastodon-redis
     restart: unless-stopped
-    image: redis:7-alpine
+    image: redis:8-alpine
     security_opt:
       - no-new-privileges:true
     networks:
       - internal_network
     healthcheck:
-      test: ['CMD', 'redis-cli', 'ping']
+      test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -64,13 +52,15 @@ services:
       - external_network
       - internal_network
     healthcheck:
-      test: ['CMD-SHELL', "curl -sf --noproxy localhost localhost:3000/health | grep -q 'OK' || exit 1"]
+      test:
+        [
+          "CMD-SHELL",
+          "curl -sf --noproxy localhost localhost:3000/health | grep -q 'OK' || exit 1",
+        ]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 40s
-    ports:
-      - '127.0.0.1:3000:3000'
     depends_on:
       db:
         condition: service_healthy
@@ -92,7 +82,7 @@ services:
       - external_network
       - internal_network
     healthcheck:
-      test: ['CMD-SHELL', "ps aux | grep '[s]idekiq' | grep -v grep || false"]
+      test: ["CMD-SHELL", "ps aux | grep '[s]idekiq' | grep -v grep || false"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -115,13 +105,15 @@ services:
       - external_network
       - internal_network
     healthcheck:
-      test: ['CMD-SHELL', "curl -sf --noproxy localhost localhost:4000/api/v1/streaming/health | grep -q 'OK' || exit 1"]
+      test:
+        [
+          "CMD-SHELL",
+          "curl -sf --noproxy localhost localhost:4000/api/v1/streaming/health | grep -q 'OK' || exit 1",
+        ]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 30s
-    ports:
-      - '127.0.0.1:4000:4000'
     depends_on:
       db:
         condition: service_healthy
@@ -131,23 +123,37 @@ services:
   db:
     container_name: mastodon-db
     restart: unless-stopped
-    image: postgres:16-alpine
+    build: ./src/postgres
+    image: rarure-postgres:19
+    pull_policy: never
     security_opt:
       - no-new-privileges:true
+    # write_zeros: posix_fallocate prevent btrfs from compressing the db
+    command: >-
+      postgres
+      -c file_extend_method=write_zeros
+      -c shared_buffers=2GB
+      -c checkpoint_timeout=30min
+      -c max_wal_size=4GB
+      -c archive_mode=on
+      -c "archive_command=pgbackrest --stanza=mastodon archive-push %p"
+    stop_grace_period: 2m
     environment:
-      - 'PGDATA=/var/lib/postgresql/data/pgdata'
+      POSTGRES_INITDB_ARGS: "--locale-provider=builtin --locale=C.UTF-8"
     env_file: env.production
     shm_size: 256mb
     networks:
+      - external_network
       - internal_network
     healthcheck:
-      test: ['CMD', 'pg_isready', '-U', 'mastodon', '-d', 'mastodon']
+      test: ["CMD", "pg_isready", "-U", "mastodon", "-d", "mastodon"]
       interval: 10s
       timeout: 5s
       retries: 3
       start_period: 10s
     volumes:
-      - ../persistent-data/mastodon/postgres:/var/lib/postgresql/data/pgdata
+      - ../persistent-data/mastodon/postgres:/var/lib/postgresql
+      - ./src/postgres/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro
       - ../persistent-data/mastodon/postgres-srv:/srv
 
 networks:
